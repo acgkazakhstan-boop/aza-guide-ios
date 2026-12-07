@@ -1,5 +1,5 @@
 # Aza Guide iOS: build on GitHub's macOS runner, sign with an App Store Connect API key, optionally upload to TestFlight.
-# Free for a PUBLIC repository (standard runners). For a private repo the free plan's $12/month covers ~190 macOS minutes.
+# Private repo on the free plan: 2000 min/month, macOS minutes count x10 (~200 macOS minutes).
 # Nothing here runs by itself: start it by hand (Actions -> iOS build -> Run workflow).
 #
 # Secrets (Settings -> Secrets and variables -> Actions). Create them only AFTER Apple approves the account:
