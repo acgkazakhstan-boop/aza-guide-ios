@@ -24,6 +24,10 @@ const config: CapacitorConfig = {
     appendUserAgent: 'Safari/604.1 AzaGuideiOS/1.0',
   },
   plugins: {
+    // Push notifications: show banner, sound and badge also while the app is open.
+    PushNotifications: {
+      presentationOptions: ['badge', 'sound', 'alert'],
+    },
     SplashScreen: {
       launchShowDuration: 1000,
       launchAutoHide: true,

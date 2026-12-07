@@ -5,8 +5,11 @@
    3) haptic tap on the tab bar
    4) native share sheet instead of unreliable downloads and new tabs
    5) external links open in the in-app Safari sheet
-   6) offline cache for PUBLIC reference data (country guides, public catalogues); never user data
-   7) small "offline" strip */
+   6) offline cache: PUBLIC reference data (country guides, catalogues) and the signed-in user's own read-only screens
+      (profile, trips, status). The user's copy lives only in this app's storage and is wiped on sign-out,
+      account deletion and sign-in.
+   7) small "offline" strip
+   8) push notifications (APNs) through window.AzaNative.push, used by the app's Notifications screen */
 (function () {
   "use strict";
   if (window.__azaBridge) return;
@@ -85,29 +88,39 @@
     };
   }
 
-  /* 6) offline cache: public reference data only */
-  var CACHE = "azaguide-public-v1", MAX = 120;
-  var PUBLIC_RX = /^\/api\/(guides(\/|$)|public\/|meta$)/;
+  /* 6) offline cache. Network first; the saved copy is used only when the request fails (no network). */
+  var PUB = "azaguide-public-v1", PRIV = "azaguide-private-v1", MAX_PUB = 160, MAX_PRIV = 60;
+  var PUBLIC_RX = /^\/api\/(guides(\/|$)|public\/|meta$|showcase\/|places\/map|countries\/[a-z]+\/(screen|regions\/)|guide\/cities\/|domestic\/cities)/;
+  // the signed-in user's own screens, read only. Never documents, photos, chats, payments, staff or admin data.
+  var PRIVATE_RX = /^\/api\/(me$|status$|myworld$|mykz(\/|$)|trips$|my\/trips$|tripinfo|requests$|services$|edu\/chain|purpose\/path|kz\/(home|dashboard|world|trips|kz-trips|visas|domestic|cities-wishlist|cities-visited|visited|wishlist|kids))/;
   var nativeFetch = window.fetch.bind(window);
-  function isPublicGet(input, init) {
+  function classify(input, init) {
     try {
       var method = ((init && init.method) || (input && input.method) || "GET").toUpperCase();
-      if (method !== "GET") return null;
       var u = new URL(typeof input === "string" ? input : input.url, location.href);
-      if (u.origin !== ORIGIN || !PUBLIC_RX.test(u.pathname)) return null;
-      return u.pathname + u.search;
-    } catch (e) { return null; }
+      if (u.origin !== ORIGIN) return null;
+      if (method !== "GET") {
+        // signing in or out, or deleting the account: forget the previous user's saved screens
+        if (/^\/api\/auth\/(logout|verify|login)/.test(u.pathname) || (method === "DELETE" && u.pathname === "/api/me")) { wipePrivate(); }
+        return null;
+      }
+      if (PUBLIC_RX.test(u.pathname)) return { key: u.pathname + u.search, cache: PUB, max: MAX_PUB };
+      if (PRIVATE_RX.test(u.pathname)) return { key: u.pathname + u.search, cache: PRIV, max: MAX_PRIV, priv: true };
+    } catch (e) {}
+    return null;
   }
-  function trim(c) { return c.keys().then(function (ks) { return ks.length > MAX ? Promise.all(ks.slice(0, ks.length - MAX).map(function (k) { return c.delete(k); })) : 0; }); }
+  function wipePrivate() { try { if (window.caches) caches.delete(PRIV); } catch (e) {} }
+  function trim(c, max) { return c.keys().then(function (ks) { return ks.length > max ? Promise.all(ks.slice(0, ks.length - max).map(function (k) { return c.delete(k); })) : 0; }); }
   window.fetch = function (input, init) {
-    var key = isPublicGet(input, init);
-    if (!key || !window.caches) return nativeFetch(input, init);
-    var cacheKey = new Request(ORIGIN + key);
+    var k = classify(input, init);
+    if (!k || !window.caches) return nativeFetch(input, init);
+    var cacheKey = new Request(ORIGIN + k.key);
     return nativeFetch(input, init).then(function (res) {
-      if (res && res.ok) { var copy = res.clone(); caches.open(CACHE).then(function (c) { return c.put(cacheKey, copy).then(function () { return trim(c); }); }).catch(function () {}); }
+      if (res && res.ok) { var copy = res.clone(); caches.open(k.cache).then(function (c) { return c.put(cacheKey, copy).then(function () { return trim(c, k.max); }); }).catch(function () {}); }
+      else if (res && res.status === 401 && k.priv) { wipePrivate(); }
       return res;
     }).catch(function (err) {
-      return caches.open(CACHE).then(function (c) { return c.match(cacheKey); }).then(function (hit) {
+      return caches.open(k.cache).then(function (c) { return c.match(cacheKey); }).then(function (hit) {
         if (hit) { strip(true); return hit; }
         throw err;
       }).catch(function () { throw err; });
@@ -127,4 +140,39 @@
   window.addEventListener("offline", function () { strip(true); });
   window.addEventListener("online", function () { strip(false); });
   document.addEventListener("DOMContentLoaded", function () { if (navigator.onLine === false) strip(true); });
+  /* 8) push notifications (APNs). The token goes to our server only after the user taps "Enable" on the Notifications screen. */
+  var pushReady = false, tokenWait = null;
+  function PN() { return plugin("PushNotifications"); }
+  function pushInit() {
+    if (pushReady) return; var p = PN(); if (!p) return; pushReady = true;
+    p.addListener("registration", function (t) { if (tokenWait) { var w = tokenWait; tokenWait = null; clearTimeout(w.t); w.ok({ token: t.value }); } });
+    p.addListener("registrationError", function () { if (tokenWait) { var w = tokenWait; tokenWait = null; clearTimeout(w.t); w.no({ message: "Не удалось включить уведомления. Попробуйте позже." }); } });
+    // tap on a notification: open the screen from the payload (same-site paths only)
+    p.addListener("pushNotificationActionPerformed", function (a) {
+      try {
+        var u = a && a.notification && a.notification.data && a.notification.data.url;
+        if (typeof u === "string" && u.charAt(0) === "/" && u.charAt(1) !== "/") location.href = ORIGIN + u;
+      } catch (e) {}
+    });
+  }
+  window.AzaNative = {
+    push: {
+      permission: function () {
+        var p = PN(); if (!p) return Promise.resolve("unsupported");
+        return p.checkPermissions().then(function (r) { return r.receive === "granted" ? "granted" : r.receive === "denied" ? "denied" : "prompt"; });
+      },
+      register: function () {
+        var p = PN(); if (!p) return Promise.reject({ message: "Уведомления недоступны на этом устройстве." });
+        pushInit();
+        return p.requestPermissions().then(function (r) {
+          if (r.receive !== "granted") throw { message: "Уведомления не разрешены. Включить можно в настройках iPhone: Aza Guide → Уведомления." };
+          return new Promise(function (ok, no) {
+            tokenWait = { ok: ok, no: no, t: setTimeout(function () { tokenWait = null; no({ message: "Не удалось включить уведомления. Попробуйте позже." }); }, 15000) };
+            p.register();
+          });
+        });
+      }
+    }
+  };
+  pushInit();
 })();

@@ -34,6 +34,12 @@ workflows:
         script: |
           xcode-project build-ipa --project "$XCODE_PROJECT" --scheme "$XCODE_SCHEME" \
             --archive-flags="CURRENT_PROJECT_VERSION=$BUILD_NUMBER"
+      - name: Check push entitlement and privacy manifest in the IPA
+        script: |
+          unzip -q -o build/ios/ipa/*.ipa -d "$CM_BUILD_DIR/ipa_check"
+          APP=$(ls -d "$CM_BUILD_DIR"/ipa_check/Payload/*.app | head -1)
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q aps-environment || { echo "aps-environment missing"; exit 1; }
+          test -f "$APP/PrivacyInfo.xcprivacy" || { echo "privacy manifest missing"; exit 1; }
     artifacts:
       - build/ios/ipa/*.ipa
     publishing:

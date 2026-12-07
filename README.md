@@ -13,3 +13,10 @@ Native shell around the live app https://app.acg-kz.com. Bundle ID `kz.acgkz.app
 
 Local dev on a Mac: `npm ci && npx cap sync ios && open ios/App/App.xcodeproj`.
 Needs Node 24+. `npm audit` reports node-tar issues in the Capacitor CLI: build-time only, not shipped in the app.
+
+
+## Push-уведомления (v2.34)
+Плагин `@capacitor/push-notifications`, `App.entitlements` (`aps-environment`), форвардинг токена в `AppDelegate.swift`, API `window.AzaNative.push` в `www/native-bridge.js`. Сервер принимает токены на `/api/push/apns/register`, пока нет ключа Apple, отправка выключена. Настройка после оплаты: `../docs/04_push_apns_setup.md`.
+
+## Офлайн
+Публичные справочники (гайды, каталоги) и «свои» экраны вошедшего пользователя (профиль, поездки, статус) читаются из локального кэша, если нет сети. Кэш «своих» экранов хранится только в приложении и стирается при выходе, входе и удалении аккаунта. Документы, фото, переписка, оплаты, служебные экраны не кэшируются. Тест: `../tools/test_native_local.py` (против локальной копии приложения).
