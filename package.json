@@ -14,7 +14,6 @@
   "type": "module",
   "dependencies": {
     "@capacitor/app": "^9.0.2",
-    "@capacitor/assets": "^4.0.0",
     "@capacitor/browser": "^9.0.2",
     "@capacitor/cli": "^9.1.0",
     "@capacitor/core": "^9.1.0",
