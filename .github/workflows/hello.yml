@@ -1,8 +1,6 @@
-name: hello
+name: ASC auth check
 on:
   workflow_dispatch:
-  push:
-    branches: [master]
 jobs:
   hello:
     runs-on: ubuntu-latest
