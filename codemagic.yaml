@@ -1,48 +1,83 @@
-# Backup CI: Codemagic free personal plan (500 macOS M2 minutes/month, card not required for the free minutes).
-# Use if GitHub Actions is not wanted. In Codemagic: Teams -> Integrations -> App Store Connect: add the API key once
-# (name it "azaguide_asc"), then add the repo (personal account only; the free minutes are NOT available on Team accounts).
+# Codemagic (free personal plan, 500 macOS M2 minutes/month): manual signing, same as .github/workflows/ios-build.yml.
+# Start by hand only (no triggering block = no builds on push).
+# Variable group "aza_signing" (all Secret): DIST_P12_B64, DIST_P12_PASSWORD, PROFILE_B64, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD.
 workflows:
   ios-testflight:
-    name: Aza Guide iOS
+    name: Aza Guide iOS (TestFlight)
     instance_type: mac_mini_m2
     max_build_duration: 40
-    integrations:
-      app_store_connect: azaguide_asc
     environment:
+      groups:
+        - aza_signing
       node: 24
-      xcode: latest            # must be Xcode 26 or newer
-      ios_signing:
-        distribution_type: app_store
-        bundle_identifier: kz.acgkz.app
+      xcode: latest            # must be Xcode 26 or newer (checked below)
       vars:
         XCODE_PROJECT: ios/App/App.xcodeproj
         XCODE_SCHEME: App
+        PROFILE_NAME: Aza Guide AppStore
     scripts:
+      - name: Check Xcode 26 and secrets
+        script: |
+          xcodebuild -version
+          MAJOR=$(xcodebuild -version | head -1 | awk '{print $2}' | cut -d. -f1)
+          [ "$MAJOR" -ge 26 ] || { echo "Xcode $MAJOR is too old: App Store uploads need Xcode 26+"; exit 1; }
+          for v in DIST_P12_B64 DIST_P12_PASSWORD PROFILE_B64 APPLE_ID APPLE_APP_SPECIFIC_PASSWORD; do
+            [ -n "${!v}" ] || { echo "Missing variable $v (group aza_signing)"; exit 1; }
+          done
+          mkdir -p "$CM_BUILD_DIR/logs"
       - name: Install and sync
         script: |
           npm ci
           npx cap sync ios
-      - name: Resolve packages
+      - name: Install signing certificate and profile
+        script: |
+          keychain initialize
+          echo "$DIST_P12_B64" | base64 --decode > /tmp/dist.p12
+          keychain add-certificates --certificate /tmp/dist.p12 --certificate-password "$DIST_P12_PASSWORD"
+          rm -f /tmp/dist.p12
+          security find-identity -v -p codesigning
+          echo "$PROFILE_B64" | base64 --decode > /tmp/p.mobileprovision
+          security cms -D -i /tmp/p.mobileprovision > /tmp/p.plist
+          UUID=$(/usr/libexec/PlistBuddy -c "Print UUID" /tmp/p.plist)
+          for d in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$d"; cp /tmp/p.mobileprovision "$d/$UUID.mobileprovision"
+          done
+          echo "profile $UUID installed"
+      - name: Resolve Swift packages
         script: xcodebuild -resolvePackageDependencies -project "$XCODE_PROJECT" -scheme "$XCODE_SCHEME"
-      - name: Signing profiles
-        script: xcode-project use-profiles
-      - name: Build number
+      - name: Archive
         script: |
-          LATEST=$(app-store-connect get-latest-app-store-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0)
-          echo "BUILD_NUMBER=$((LATEST+1))" >> $CM_ENV
-      - name: Build IPA
+          set -o pipefail
+          BN=$(( ${BUILD_NUMBER:-0} + 100 ))
+          echo "BN=$BN" >> $CM_ENV
+          echo "Build number: $BN"
+          xcodebuild archive \
+            -project "$XCODE_PROJECT" -scheme "$XCODE_SCHEME" -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$CM_BUILD_DIR/AzaGuide.xcarchive" \
+            CURRENT_PROJECT_VERSION="$BN" 2>&1 | tee "$CM_BUILD_DIR/logs/archive.log"
+      - name: Check signed entitlements (push) and privacy manifest
         script: |
-          xcode-project build-ipa --project "$XCODE_PROJECT" --scheme "$XCODE_SCHEME" \
-            --archive-flags="CURRENT_PROJECT_VERSION=$BUILD_NUMBER"
-      - name: Check push entitlement and privacy manifest in the IPA
-        script: |
-          unzip -q -o build/ios/ipa/*.ipa -d "$CM_BUILD_DIR/ipa_check"
-          APP=$(ls -d "$CM_BUILD_DIR"/ipa_check/Payload/*.app | head -1)
-          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q aps-environment || { echo "aps-environment missing"; exit 1; }
+          APP="$CM_BUILD_DIR/AzaGuide.xcarchive/Products/Applications/App.app"
+          codesign -d --entitlements :- "$APP" 2>/dev/null | tee /tmp/ent.plist
+          grep -q "aps-environment" /tmp/ent.plist || { echo "aps-environment is missing"; exit 1; }
           test -f "$APP/PrivacyInfo.xcprivacy" || { echo "privacy manifest missing"; exit 1; }
+          /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" -c "Print CFBundleVersion" "$APP/Info.plist"
+      - name: Export IPA
+        script: |
+          set -o pipefail
+          xcodebuild -exportArchive \
+            -archivePath "$CM_BUILD_DIR/AzaGuide.xcarchive" \
+            -exportPath "$CM_BUILD_DIR/build/ios/ipa" \
+            -exportOptionsPlist ci/ExportOptions.plist 2>&1 | tee "$CM_BUILD_DIR/logs/export.log"
+          ls -la "$CM_BUILD_DIR/build/ios/ipa"
+      - name: Upload to TestFlight
+        script: |
+          set -o pipefail
+          [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ] || { echo "APPLE_APP_SPECIFIC_PASSWORD is empty"; exit 1; }
+          IPA=$(ls "$CM_BUILD_DIR"/build/ios/ipa/*.ipa | head -1)
+          xcrun altool --upload-app -t ios -f "$IPA" -u "$APPLE_ID" -p "$APPLE_APP_SPECIFIC_PASSWORD" 2>&1 | tee "$CM_BUILD_DIR/logs/upload.log"
     artifacts:
       - build/ios/ipa/*.ipa
-    publishing:
-      app_store_connect:
-        auth: integration
-        submit_to_testflight: true
+      - logs/*.log
+      - /tmp/xcodebuild_logs/*.log
