@@ -48,7 +48,7 @@ jobs:
           PY
   build:
     needs: preflight
-    runs-on: macos-26          # Xcode 26 + iOS 26 SDK are mandatory for uploads since 28.04.2026
+    runs-on: macos-latest      # macos-26 label stayed queued; the next step requires Xcode 26 (mandatory for uploads)
     timeout-minutes: 40
     env:
       SCHEME: App
@@ -76,7 +76,8 @@ jobs:
       - name: Select newest Xcode 26
         run: |
           NEWEST=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          [ -n "$NEWEST" ] && sudo xcode-select -s "$NEWEST/Contents/Developer"
+          [ -n "$NEWEST" ] || { echo "No Xcode 26 on this runner:"; ls /Applications | grep Xcode; exit 1; }
+          sudo xcode-select -s "$NEWEST/Contents/Developer"
           xcodebuild -version
       - run: npm ci
       - run: npx cap sync ios
