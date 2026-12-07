@@ -1,0 +1,92 @@
+# Aza Guide iOS: build on GitHub's macOS runner, sign with an App Store Connect API key, optionally upload to TestFlight.
+# Free for a PUBLIC repository (standard runners). For a private repo the free plan's $12/month covers ~190 macOS minutes.
+# Nothing here runs by itself: start it by hand (Actions -> iOS build -> Run workflow).
+#
+# Secrets (Settings -> Secrets and variables -> Actions). Create them only AFTER Apple approves the account:
+#   ASC_KEY_ID      Key ID of the App Store Connect API key (role: Admin, needed for cloud-managed signing)
+#   ASC_ISSUER_ID   Issuer ID shown on the same page
+#   ASC_KEY_P8_B64  the .p8 file, base64:  base64 -i AuthKey_XXXX.p8 | pbcopy
+#   APPLE_TEAM_ID   10-character Team ID from developer.apple.com -> Membership
+name: iOS build
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Upload the build to TestFlight (App Store Connect)"
+        type: boolean
+        default: false
+      build_number:
+        description: "Build number (must grow with every upload). Empty = run number"
+        type: string
+        default: ""
+concurrency:
+  group: ios-build
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-26          # Xcode 26 + iOS 26 SDK are mandatory for uploads since 28.04.2026; use macos-latest if it already points to 26
+    timeout-minutes: 40
+    env:
+      SCHEME: App
+      PROJECT: ios/App/App.xcodeproj
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Select newest Xcode 26
+        run: |
+          ls /Applications | grep -E '^Xcode' || true
+          NEWEST=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$NEWEST" ] && sudo xcode-select -s "$NEWEST/Contents/Developer"
+          xcodebuild -version
+      - run: npm ci
+      - run: npx cap sync ios
+      - name: Write API key
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          echo "${{ secrets.ASC_KEY_P8_B64 }}" | base64 --decode > "$RUNNER_TEMP/keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8"
+      - name: Resolve Swift packages
+        run: xcodebuild -resolvePackageDependencies -project "$PROJECT" -scheme "$SCHEME"
+      - name: Archive
+        run: |
+          BN="${{ inputs.build_number }}"; [ -z "$BN" ] && BN="${{ github.run_number }}"
+          xcodebuild archive \
+            -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/AzaGuide.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8" \
+            -authenticationKeyID "${{ secrets.ASC_KEY_ID }}" \
+            -authenticationKeyIssuerID "${{ secrets.ASC_ISSUER_ID }}" \
+            DEVELOPMENT_TEAM="${{ secrets.APPLE_TEAM_ID }}" \
+            CURRENT_PROJECT_VERSION="$BN" \
+            CODE_SIGN_STYLE=Automatic
+      - name: Export IPA
+        run: |
+          sed "s/__TEAM_ID__/${{ secrets.APPLE_TEAM_ID }}/" ci/ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/AzaGuide.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8" \
+            -authenticationKeyID "${{ secrets.ASC_KEY_ID }}" \
+            -authenticationKeyIssuerID "${{ secrets.ASC_ISSUER_ID }}"
+          ls -la "$RUNNER_TEMP/export"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AzaGuide-ipa
+          path: ${{ runner.temp }}/export/*.ipa
+          retention-days: 14
+      - name: Upload to TestFlight
+        if: ${{ inputs.upload }}
+        run: |
+          mkdir -p ~/private_keys
+          cp "$RUNNER_TEMP/keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8" ~/private_keys/
+          xcrun altool --upload-app -f "$RUNNER_TEMP"/export/*.ipa -t ios \
+            --apiKey "${{ secrets.ASC_KEY_ID }}" --apiIssuer "${{ secrets.ASC_ISSUER_ID }}"
+      - name: Remove API key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys" ~/private_keys

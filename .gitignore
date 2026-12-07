@@ -1,0 +1,10 @@
+node_modules/
+ios/App/Pods/
+ios/DerivedData/
+ios/App/build/
+build/
+*.ipa
+*.p8
+*.p12
+*.mobileprovision
+.env

@@ -1,0 +1,30 @@
+{
+  "name": "aza-guide-ios",
+  "version": "1.0.0",
+  "description": "Aza Guide iOS wrapper (Capacitor)",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "sync": "cap sync ios",
+    "assets": "echo icon and splash are committed in ios/App/App/Assets.xcassets"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/browser": "^9.0.2",
+    "@capacitor/cli": "^9.1.0",
+    "@capacitor/core": "^9.1.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.1.0",
+    "@capacitor/share": "^9.0.2",
+    "@capacitor/splash-screen": "^9.0.2"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  },
+  "private": "true"
+}

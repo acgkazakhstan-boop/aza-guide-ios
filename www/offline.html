@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Aza Guide</title>
+<style>
+  :root{color-scheme:light}
+  html,body{margin:0;height:100%;background:#f7fafb;color:#0e1b2a;font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,Arial,sans-serif}
+  main{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:32px 28px calc(32px + env(safe-area-inset-bottom))}
+  .logo{width:96px;height:96px;border-radius:22px;box-shadow:0 8px 24px rgba(23,58,94,.18);margin-bottom:22px}
+  h1{font-size:22px;margin:0 0 8px;color:#173a5e}
+  p{margin:0 0 22px;color:#4a5b6c;max-width:320px}
+  button{appearance:none;border:0;border-radius:14px;background:#173a5e;color:#fff;font:600 16px -apple-system,Arial,sans-serif;padding:14px 28px}
+  [lang-kk]{display:none}
+  body.kk [lang-ru]{display:none} body.kk h1[lang-kk],body.kk p[lang-kk]{display:block} body.kk span[lang-kk]{display:inline}
+</style>
+</head>
+<body>
+<main>
+  <img class="logo" src="icon.png" alt="">
+  <h1 lang-ru>Нет подключения к интернету</h1><h1 lang-kk>Интернет байланысы жоқ</h1>
+  <p lang-ru>Откройте Aza Guide, когда появится сеть. Разделы, которые вы уже смотрели, будут доступны и без интернета.</p>
+  <p lang-kk>Желі пайда болғанда Aza Guide қосыңыз. Бұрын қараған бөлімдер интернетсіз де қолжетімді.</p>
+  <button id="retry"><span lang-ru>Повторить</span><span lang-kk>Қайталау</span></button>
+</main>
+<script>
+  try{ if (/^kk/i.test(navigator.language)) document.body.classList.add('kk'); }catch(e){}
+  document.getElementById('retry').onclick=function(){ location.replace('https://app.acg-kz.com/'); };
+  window.addEventListener('online',function(){ location.replace('https://app.acg-kz.com/'); });
+</script>
+</body>
+</html>
