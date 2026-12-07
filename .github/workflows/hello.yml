@@ -1,0 +1,29 @@
+name: hello
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+jobs:
+  hello:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "Actions works"
+      - name: App Store Connect API auth check (prints only the HTTP code)
+        env:
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER_ID }}
+          P8: ${{ secrets.ASC_KEY_P8_B64 }}
+        run: |
+          pip install -q pyjwt cryptography
+          python3 - <<'PY'
+          import os, jwt, time, base64, urllib.request
+          k = base64.b64decode(os.environ["P8"]).decode()
+          now = int(time.time())
+          t = jwt.encode({"iss": os.environ["ISS"], "iat": now - 60, "exp": now + 600, "aud": "appstore-connect-v1"}, k, algorithm="ES256", headers={"kid": os.environ["KID"], "typ": "JWT"})
+          r = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/apps?limit=1", headers={"Authorization": "Bearer " + t})
+          try:
+              print("ASC HTTP", urllib.request.urlopen(r).status)
+          except urllib.error.HTTPError as e:
+              print("ASC HTTP", e.code)
+          PY
