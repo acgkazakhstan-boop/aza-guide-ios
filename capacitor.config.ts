@@ -15,7 +15,7 @@ const config: CapacitorConfig = {
   },
   ios: {
     contentInset: 'never',
-    backgroundColor: '#f7fafb',
+    backgroundColor: '#ffffff',
     // Lets the live site use its service worker (offline shell) inside WKWebView.
     // Needs WKAppBoundDomains in Info.plist (already there).
     limitsNavigationsToAppBoundDomains: true,
@@ -29,9 +29,9 @@ const config: CapacitorConfig = {
       presentationOptions: ['badge', 'sound', 'alert'],
     },
     SplashScreen: {
-      launchShowDuration: 1000,
+      launchShowDuration: 600,
       launchAutoHide: true,
-      backgroundColor: '#173a5e',
+      backgroundColor: '#ffffff',
       showSpinner: false,
     },
   },
