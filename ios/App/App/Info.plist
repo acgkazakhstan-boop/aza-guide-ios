@@ -45,6 +45,8 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Aza Guide использует камеру, чтобы вы могли сфотографировать документ или сделать фото профиля. Фото сохраняется только после вашего согласия. / Aza Guide uses the camera so you can photograph a document or take a profile picture.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Aza Guide использует микрофон, чтобы вы могли задать вопрос AG помощнику голосом. Запись не сохраняется.</string>
 	<key>WKAppBoundDomains</key>
 	<array>
 		<string>app.acg-kz.com</string>
