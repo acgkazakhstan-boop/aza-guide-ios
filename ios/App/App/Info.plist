@@ -46,9 +46,13 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Aza Guide использует камеру, чтобы вы могли сфотографировать документ или сделать фото профиля. Фото сохраняется только после вашего согласия. / Aza Guide uses the camera so you can photograph a document or take a profile picture.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Aza Guide показывает, где вы на карте, и что рядом: кафе, аптеки, банкоматы, транспорт. Местоположение используется только когда вы нажимаете «Моё местоположение» или спрашиваете AG помощника, что рядом.</string>
+	<string>Aza Guide показывает, где вы на карте, и что рядом: кафе, аптеки, банкоматы, транспорт. Местоположение используется только когда вы нажимаете «Моё местоположение», «Определить по местоположению» или спрашиваете, что рядом. / Aza Guide shows where you are on the map and what is nearby, only when you ask for it.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Aza Guide использует микрофон, чтобы вы могли задать вопрос AG помощнику голосом. Запись не сохраняется.</string>
+	<string>Aza Guide использует микрофон, чтобы вы могли задать вопрос голосом в чате. Запись не сохраняется. / Aza Guide uses the microphone so you can ask a question by voice in the chat.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Aza Guide превращает ваш голосовой вопрос в текст, чтобы отправить его в чат. Запись не сохраняется. / Aza Guide turns your spoken question into text for the chat.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Aza Guide открывает ваши фото, только когда вы сами выбираете снимок или документ, чтобы прикрепить его в чате или в профиль. / Aza Guide opens your photos only when you choose a picture or document to attach.</string>
 	<key>WKAppBoundDomains</key>
 	<array>
 		<string>app.acg-kz.com</string>

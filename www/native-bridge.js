@@ -9,7 +9,8 @@
       (profile, trips, status). The user's copy lives only in this app's storage and is wiped on sign-out,
       account deletion and sign-in.
    7) small "offline" strip
-   8) push notifications (APNs) through window.AzaNative.push, used by the app's Notifications screen */
+   8) push notifications (APNs) through window.AzaNative.push, used by the app's Notifications screen
+   9) navigator.geolocation answered by the app (CoreLocation, "when in use"): one iOS prompt, no extra WebKit prompt */
 (function () {
   "use strict";
   if (window.__azaBridge) return;
@@ -175,4 +176,52 @@
     }
   };
   pushInit();
+
+  /* 9) geolocation through the app (AzaGeoHandler in CapacitorView.swift). Same API as the browser one. */
+  var GEO = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.azaGeo;
+  if (GEO) {
+    var gSeq = 0, wSeq = 0, gets = {}, watches = {}, lastPos = null;
+    var post = function (m) { try { GEO.postMessage(m); } catch (e) {} };
+    var posOf = function (d) {
+      return { coords: { latitude: d.lat, longitude: d.lng, accuracy: d.acc, altitude: d.alt, altitudeAccuracy: d.altAcc, heading: d.hdg, speed: d.spd }, timestamp: d.ts };
+    };
+    var errOf = function (code) {
+      return { code: code, message: code === 1 ? "User denied Geolocation" : code === 3 ? "Timeout expired" : "Position unavailable",
+        PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 };
+    };
+    window.__azaGeoCb = function (d) {
+      var p = d && d.ok ? posOf(d) : null, e = p ? null : errOf((d && d.code) || 2);
+      if (p) lastPos = p;
+      ((d && d.ids) || []).forEach(function (id) {
+        var g = gets[id]; if (!g) return; delete gets[id]; clearTimeout(g.t);
+        try { if (p) g.ok(p); else if (g.no) g.no(e); } catch (x) {}
+      });
+      Object.keys(watches).forEach(function (k) {
+        var w = watches[k]; try { if (p) w.ok(p); else if (w.no) w.no(e); } catch (x) {}
+      });
+    };
+    var getPos = function (ok, no, o) {
+      if (typeof ok !== "function") return;
+      o = o || {};
+      if (lastPos && o.maximumAge > 0 && Date.now() - lastPos.timestamp <= o.maximumAge) { var c = lastPos; setTimeout(function () { ok(c); }, 0); return; }
+      var id = ++gSeq, g = { ok: ok, no: no, t: 0 };
+      if (o.timeout >= 0 && o.timeout !== Infinity) g.t = setTimeout(function () { if (gets[id]) { delete gets[id]; try { if (no) no(errOf(3)); } catch (x) {} } }, Math.max(o.timeout, 0));
+      gets[id] = g;
+      post({ op: "get", id: id });
+    };
+    var poly = {
+      getCurrentPosition: getPos,
+      watchPosition: function (ok, no) {
+        if (typeof ok !== "function") return 0;
+        var id = ++wSeq; watches[id] = { ok: ok, no: no };
+        post({ op: "watch" });
+        return id;
+      },
+      clearWatch: function (id) {
+        delete watches[id];
+        if (!Object.keys(watches).length) post({ op: "clear" });
+      }
+    };
+    try { Object.defineProperty(navigator, "geolocation", { value: poly, configurable: true }); } catch (e) {}
+  }
 })();
