@@ -10,7 +10,8 @@
       account deletion and sign-in.
    7) small "offline" strip
    8) push notifications (APNs) through window.AzaNative.push, used by the app's Notifications screen
-   9) navigator.geolocation answered by the app (CoreLocation, "when in use"): one iOS prompt, no extra WebKit prompt */
+   9) navigator.geolocation answered by the app (CoreLocation, "when in use"): one iOS prompt, no extra WebKit prompt
+   10) Premium subscriptions (StoreKit 2) through window.AzaIAP */
 (function () {
   "use strict";
   if (window.__azaBridge) return;
@@ -223,5 +224,27 @@
       }
     };
     try { Object.defineProperty(navigator, "geolocation", { value: poly, configurable: true }); } catch (e) {}
+  }
+  /* 10) Premium: in-app subscriptions through StoreKit 2 (AzaIAPHandler in CapacitorView.swift). Prices come from the App Store.
+     The signed transaction is verified by the server (/api/iap/apple/verify); the app finishes it only after that. */
+  var IAPH = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.azaIAP;
+  if (IAPH) {
+    var iSeq = 0, iWait = {}, iSubs = [];
+    var iSend = function (op, args) {
+      return new Promise(function (ok, no) {
+        var id = ++iSeq; iWait[id] = { ok: ok, no: no };
+        try { IAPH.postMessage({ op: op, id: id, args: args || {} }); } catch (e) { delete iWait[id]; no({ message: "App Store недоступен" }); }
+      });
+    };
+    window.__azaIapCb = function (id, ok, data) { var w = iWait[id]; if (!w) return; delete iWait[id]; if (ok) w.ok(data); else w.no({ message: (data && data.message) || "App Store" }); };
+    window.__azaIapUpdate = function (item) { iSubs.forEach(function (f) { try { f(item); } catch (e) {} }); };
+    window.AzaIAP = {
+      platform: "ios",
+      products: function (ids) { return iSend("products", { ids: ids }); },
+      purchase: function (id, token) { return iSend("purchase", { id: id, token: token || "" }); },
+      restore: function () { return iSend("restore"); },
+      finish: function (tid) { return iSend("finish", { tid: String(tid) }); },
+      onUpdate: function (f) { iSubs.push(f); iSend("pending").then(function (l) { (l || []).forEach(function (it) { try { f(it); } catch (e) {} }); }).catch(function () {}); }
+    };
   }
 })();

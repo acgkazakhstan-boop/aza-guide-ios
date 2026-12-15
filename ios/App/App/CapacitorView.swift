@@ -2,6 +2,7 @@ import SwiftUI
 import WebKit
 import CoreLocation
 import Capacitor
+import StoreKit
 
 /// Capacitor view controller plus two things:
 /// 1) it injects www/native-bridge.js (bundled in the app) at document start, for the app host only;
@@ -9,6 +10,7 @@ import Capacitor
 ///    iOS system prompt and never the extra per-launch WebKit prompt "app.acg-kz.com would like to use your location".
 final class AzaBridgeViewController: CAPBridgeViewController {
     private let geo = AzaGeoHandler()
+    private let iap = AzaIAPHandler()
 
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
@@ -16,6 +18,9 @@ final class AzaBridgeViewController: CAPBridgeViewController {
         let ucc = webView.configuration.userContentController
         geo.webView = webView
         ucc.add(geo, name: "azaGeo")
+        iap.webView = webView
+        ucc.add(iap, name: "azaIAP")
+        iap.start()
         guard
             let url = Bundle.main.url(forResource: "native-bridge", withExtension: "js", subdirectory: "public"),
             let source = try? String(contentsOf: url, encoding: .utf8)
@@ -127,6 +132,148 @@ final class AzaGeoHandler: NSObject, WKScriptMessageHandler, CLLocationManagerDe
 
     private func list(_ ids: [Int]) -> String { "[" + ids.map { String($0) }.joined(separator: ",") + "]" }
     private func num(_ d: Double) -> String { d.isFinite ? String(d) : "null" }
+}
+
+/// Premium: in-app subscriptions through StoreKit 2 for the web app (main frame of app.acg-kz.com only). No third-party SDK.
+/// JS (native-bridge.js, window.AzaIAP) sends {op, id, args}; answers go to window.__azaIapCb(id, ok, data).
+/// Transactions that arrive outside a purchase call (renewals, Ask to Buy, interrupted purchases) go to window.__azaIapUpdate(item).
+/// Prices come from the App Store (Product.displayPrice). The signed transaction (JWS) is verified by our server
+/// (POST /api/iap/apple/verify); the app finishes the transaction only after the server has accepted it (op "finish").
+final class AzaIAPHandler: NSObject, WKScriptMessageHandler {
+    weak var webView: WKWebView?
+    private var updates: Task<Void, Never>?
+    @MainActor private var products: [String: Product] = [:]
+
+    enum Failure: LocalizedError {
+        case badRequest, notFound, unverified
+        var errorDescription: String? {
+            switch self {
+            case .badRequest: return "Bad request"
+            case .notFound: return "Товар не найден в App Store"
+            case .unverified: return "App Store не подтвердил покупку"
+            }
+        }
+    }
+
+    func start() {
+        guard updates == nil else { return }
+        updates = Task.detached { [weak self] in
+            for await result in Transaction.updates {
+                await self?.deliver(result)
+            }
+        }
+    }
+
+    deinit { updates?.cancel() }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame,
+              message.frameInfo.securityOrigin.host == "app.acg-kz.com",
+              let body = message.body as? [String: Any],
+              let op = body["op"] as? String,
+              let id = (body["id"] as? NSNumber)?.intValue
+        else { return }
+        let args = body["args"] as? [String: Any] ?? [:]
+        Task { @MainActor in
+            do {
+                let out = try await self.handle(op, args)
+                self.reply(id, ok: true, out)
+            } catch {
+                self.reply(id, ok: false, ["message": error.localizedDescription])
+            }
+        }
+    }
+
+    @MainActor private func handle(_ op: String, _ args: [String: Any]) async throws -> Any {
+        switch op {
+        case "products":
+            let ids = args["ids"] as? [String] ?? []
+            var out: [[String: Any]] = []
+            for p in try await Product.products(for: ids) {
+                products[p.id] = p
+                guard let sub = p.subscription else { continue }
+                var trialDays = 0
+                if await sub.isEligibleForIntroOffer, let intro = sub.introductoryOffer, intro.paymentMode == .freeTrial {
+                    trialDays = Self.days(intro.period)
+                }
+                out.append(["id": p.id, "title": p.displayName, "price": p.displayPrice,
+                            "period": sub.subscriptionPeriod.unit == .year ? "year" : "month", "trialDays": trialDays])
+            }
+            return out
+        case "purchase":
+            guard let pid = args["id"] as? String else { throw Failure.badRequest }
+            var product = products[pid]
+            if product == nil { product = try await Product.products(for: [pid]).first }
+            guard let product else { throw Failure.notFound }
+            var options: Set<Product.PurchaseOption> = []
+            if let t = args["token"] as? String, let u = UUID(uuidString: t) { options.insert(.appAccountToken(u)) } // links the purchase to the Aza Guide account
+            switch try await product.purchase(options: options) {
+            case .success(let verification):
+                guard case .verified(let tx) = verification else { throw Failure.unverified }
+                var item = Self.item(tx, verification.jwsRepresentation)
+                item["status"] = "ok"
+                return item
+            case .pending:
+                return ["status": "pending"]
+            case .userCancelled:
+                return ["status": "cancelled"]
+            @unknown default:
+                return ["status": "cancelled"]
+            }
+        case "restore":
+            try? await AppStore.sync() // explicit "Restore purchases" tap: may ask for the Apple ID password
+            var out: [[String: Any]] = []
+            for await v in Transaction.currentEntitlements {
+                if case .verified(let tx) = v, tx.productType == .autoRenewable { out.append(Self.item(tx, v.jwsRepresentation)) }
+            }
+            return out
+        case "pending":
+            var out: [[String: Any]] = []
+            for await v in Transaction.unfinished {
+                if case .verified(let tx) = v, tx.productType == .autoRenewable { out.append(Self.item(tx, v.jwsRepresentation)) }
+            }
+            return out
+        case "finish":
+            if let s = args["tid"] as? String, let tid = UInt64(s) {
+                for await v in Transaction.unfinished {
+                    if case .verified(let tx) = v, tx.id == tid { await tx.finish() }
+                }
+            }
+            return ["ok": true]
+        default:
+            throw Failure.badRequest
+        }
+    }
+
+    @MainActor private func deliver(_ result: VerificationResult<Transaction>) {
+        guard case .verified(let tx) = result, tx.productType == .autoRenewable,
+              let json = Self.json(Self.item(tx, result.jwsRepresentation)) else { return }
+        webView?.evaluateJavaScript("window.__azaIapUpdate&&window.__azaIapUpdate(" + json + ")", completionHandler: nil)
+    }
+
+    @MainActor private func reply(_ id: Int, ok: Bool, _ data: Any) {
+        let json = Self.json(data) ?? "null"
+        webView?.evaluateJavaScript("window.__azaIapCb&&window.__azaIapCb(\(id)," + (ok ? "true" : "false") + "," + json + ")", completionHandler: nil)
+    }
+
+    private static func item(_ tx: Transaction, _ jws: String) -> [String: Any] {
+        ["platform": "ios", "signed_transaction": jws, "transaction_id": String(tx.id), "product_id": tx.productID]
+    }
+
+    private static func json(_ o: Any) -> String? {
+        guard JSONSerialization.isValidJSONObject(o), let d = try? JSONSerialization.data(withJSONObject: o) else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+
+    private static func days(_ p: Product.SubscriptionPeriod) -> Int {
+        switch p.unit {
+        case .day: return p.value
+        case .week: return p.value * 7
+        case .month: return p.value * 30
+        case .year: return p.value * 365
+        @unknown default: return p.value
+        }
+    }
 }
 
 public struct CapacitorView: UIViewControllerRepresentable {
