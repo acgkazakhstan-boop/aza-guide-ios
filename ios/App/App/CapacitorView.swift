@@ -158,7 +158,7 @@ final class AzaIAPHandler: NSObject, WKScriptMessageHandler {
     func start() {
         guard updates == nil else { return }
         updates = Task.detached { [weak self] in
-            for await result in Transaction.updates {
+            for await result in StoreKit.Transaction.updates {
                 await self?.deliver(result)
             }
         }
@@ -223,19 +223,19 @@ final class AzaIAPHandler: NSObject, WKScriptMessageHandler {
         case "restore":
             try? await AppStore.sync() // explicit "Restore purchases" tap: may ask for the Apple ID password
             var out: [[String: Any]] = []
-            for await v in Transaction.currentEntitlements {
+            for await v in StoreKit.Transaction.currentEntitlements {
                 if case .verified(let tx) = v, tx.productType == .autoRenewable { out.append(Self.item(tx, v.jwsRepresentation)) }
             }
             return out
         case "pending":
             var out: [[String: Any]] = []
-            for await v in Transaction.unfinished {
+            for await v in StoreKit.Transaction.unfinished {
                 if case .verified(let tx) = v, tx.productType == .autoRenewable { out.append(Self.item(tx, v.jwsRepresentation)) }
             }
             return out
         case "finish":
             if let s = args["tid"] as? String, let tid = UInt64(s) {
-                for await v in Transaction.unfinished {
+                for await v in StoreKit.Transaction.unfinished {
                     if case .verified(let tx) = v, tx.id == tid { await tx.finish() }
                 }
             }
@@ -245,7 +245,7 @@ final class AzaIAPHandler: NSObject, WKScriptMessageHandler {
         }
     }
 
-    @MainActor private func deliver(_ result: VerificationResult<Transaction>) {
+    @MainActor private func deliver(_ result: VerificationResult<StoreKit.Transaction>) {
         guard case .verified(let tx) = result, tx.productType == .autoRenewable,
               let json = Self.json(Self.item(tx, result.jwsRepresentation)) else { return }
         webView?.evaluateJavaScript("window.__azaIapUpdate&&window.__azaIapUpdate(" + json + ")", completionHandler: nil)
@@ -256,7 +256,7 @@ final class AzaIAPHandler: NSObject, WKScriptMessageHandler {
         webView?.evaluateJavaScript("window.__azaIapCb&&window.__azaIapCb(\(id)," + (ok ? "true" : "false") + "," + json + ")", completionHandler: nil)
     }
 
-    private static func item(_ tx: Transaction, _ jws: String) -> [String: Any] {
+    private static func item(_ tx: StoreKit.Transaction, _ jws: String) -> [String: Any] {
         ["platform": "ios", "signed_transaction": jws, "transaction_id": String(tx.id), "product_id": tx.productID]
     }
 
