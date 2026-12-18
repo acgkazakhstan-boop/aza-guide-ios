@@ -28,8 +28,10 @@ const config: CapacitorConfig = {
     PushNotifications: {
       presentationOptions: ['badge', 'sound', 'alert'],
     },
+    // No second splash. The native LaunchScreen (SplashLogo on white) is the only launch screen;
+    // launchShowDuration 0 makes the plugin skip showOnLaunch entirely, so nothing is laid over the WebView.
     SplashScreen: {
-      launchShowDuration: 600,
+      launchShowDuration: 0,
       launchAutoHide: true,
       backgroundColor: '#ffffff',
       showSpinner: false,

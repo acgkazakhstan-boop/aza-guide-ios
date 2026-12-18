@@ -15,6 +15,12 @@ final class AzaBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
         guard let webView = webView else { return }
+        // Keep every layer under the page white, like LaunchScreen.storyboard, until app.acg-kz.com paints.
+        view.backgroundColor = .white
+        webView.isOpaque = true
+        webView.backgroundColor = .white
+        webView.scrollView.backgroundColor = .white
+        webView.underPageBackgroundColor = .white
         let ucc = webView.configuration.userContentController
         geo.webView = webView
         ucc.add(geo, name: "azaGeo")

@@ -8,7 +8,8 @@ struct CapacitorApp: App {
     var body: some Scene {
         WindowGroup {
             CapacitorView()
-                .background(Color(red: 247/255, green: 250/255, blue: 251/255).ignoresSafeArea())
+                // White, same as LaunchScreen.storyboard and the web splash (#fff): no colour flash after the launch screen.
+                .background(Color.white.ignoresSafeArea())
                 .onOpenURL { url in
                     SceneDelegateProxy.shared.handle(openURL: url)
                 }
