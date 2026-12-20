@@ -242,6 +242,7 @@
       platform: "ios",
       products: function (ids) { return iSend("products", { ids: ids }); },
       purchase: function (id, token) { return iSend("purchase", { id: id, token: token || "" }); },
+      buy: function (id, token) { return iSend("purchase", { id: id, token: token || "" }); },
       restore: function () { return iSend("restore"); },
       finish: function (tid) { return iSend("finish", { tid: String(tid) }); },
       onUpdate: function (f) { iSubs.push(f); iSend("pending").then(function (l) { (l || []).forEach(function (it) { try { f(it); } catch (e) {} }); }).catch(function () {}); }

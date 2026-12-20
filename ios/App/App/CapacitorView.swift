@@ -197,13 +197,18 @@ final class AzaIAPHandler: NSObject, WKScriptMessageHandler {
             var out: [[String: Any]] = []
             for p in try await Product.products(for: ids) {
                 products[p.id] = p
-                guard let sub = p.subscription else { continue }
-                var trialDays = 0
-                if await sub.isEligibleForIntroOffer, let intro = sub.introductoryOffer, intro.paymentMode == .freeTrial {
-                    trialDays = Self.days(intro.period)
+                if let sub = p.subscription {
+                    var trialDays = 0
+                    if await sub.isEligibleForIntroOffer, let intro = sub.introductoryOffer, intro.paymentMode == .freeTrial {
+                        trialDays = Self.days(intro.period)
+                    }
+                    out.append(["id": p.id, "title": p.displayName, "price": p.displayPrice,
+                                "kind": "subscription",
+                                "period": sub.subscriptionPeriod.unit == .year ? "year" : "month", "trialDays": trialDays])
+                } else if p.type == .consumable {
+                    out.append(["id": p.id, "title": p.displayName, "price": p.displayPrice,
+                                "kind": "consumable", "period": "once", "trialDays": 0])
                 }
-                out.append(["id": p.id, "title": p.displayName, "price": p.displayPrice,
-                            "period": sub.subscriptionPeriod.unit == .year ? "year" : "month", "trialDays": trialDays])
             }
             return out
         case "purchase":
@@ -232,11 +237,16 @@ final class AzaIAPHandler: NSObject, WKScriptMessageHandler {
             for await v in StoreKit.Transaction.currentEntitlements {
                 if case .verified(let tx) = v, tx.productType == .autoRenewable { out.append(Self.item(tx, v.jwsRepresentation)) }
             }
+            for await v in StoreKit.Transaction.unfinished {
+                if case .verified(let tx) = v, tx.productType == .consumable { out.append(Self.item(tx, v.jwsRepresentation)) }
+            }
             return out
         case "pending":
             var out: [[String: Any]] = []
             for await v in StoreKit.Transaction.unfinished {
-                if case .verified(let tx) = v, tx.productType == .autoRenewable { out.append(Self.item(tx, v.jwsRepresentation)) }
+                if case .verified(let tx) = v, (tx.productType == .autoRenewable || tx.productType == .consumable) {
+                    out.append(Self.item(tx, v.jwsRepresentation))
+                }
             }
             return out
         case "finish":
@@ -252,7 +262,7 @@ final class AzaIAPHandler: NSObject, WKScriptMessageHandler {
     }
 
     @MainActor private func deliver(_ result: VerificationResult<StoreKit.Transaction>) {
-        guard case .verified(let tx) = result, tx.productType == .autoRenewable,
+        guard case .verified(let tx) = result, (tx.productType == .autoRenewable || tx.productType == .consumable),
               let json = Self.json(Self.item(tx, result.jwsRepresentation)) else { return }
         webView?.evaluateJavaScript("window.__azaIapUpdate&&window.__azaIapUpdate(" + json + ")", completionHandler: nil)
     }
