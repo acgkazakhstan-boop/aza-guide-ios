@@ -30,7 +30,8 @@
   /* 2) no third-party sign-in buttons inside the iOS app */
   var css = document.createElement("style");
   css.textContent =
-    ".btn-provider,.divider:has(+ .btn-provider){display:none!important}" +
+    // 1.5: Google stays hidden inside the iOS app; "Войти через Apple" (.btn-apple) is shown (native Sign in with Apple).
+    ".btn-provider:not(.btn-apple),.divider:has(+ .btn-provider:not(.btn-apple)){display:none!important}" +
     "html{-webkit-touch-callout:none}" +
     "#azb-off{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 8px);z-index:99999;background:#173a5e;color:#fff;" +
     "font:600 13px/1.3 -apple-system,Arial,sans-serif;padding:9px 12px;border-radius:12px;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.2);" +

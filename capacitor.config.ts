@@ -9,7 +9,8 @@ const config: CapacitorConfig = {
     url: 'https://app.acg-kz.com',
     cleartext: false,
     // Only the app host stays inside the app. Everything else (partner sites, Kaspi, Freedom Pay) opens outside.
-    allowNavigation: ['app.acg-kz.com'],
+    // 1.5: appleid.apple.com kept as a safe fallback for the web Apple flow (native Sign in with Apple does not navigate there).
+    allowNavigation: ['app.acg-kz.com', 'appleid.apple.com'],
     // Bundled page shown when the very first load fails (no network, nothing cached yet).
     errorPath: 'offline.html',
   },
@@ -21,7 +22,7 @@ const config: CapacitorConfig = {
     limitsNavigationsToAppBoundDomains: true,
     // The web app treats a WebKit UA without "Safari/" as an in-app browser and shows the
     // "Open in Safari" gate. This suffix prevents that and lets the server recognise the iOS app.
-    appendUserAgent: 'Safari/604.1 AzaGuideiOS/1.4',
+    appendUserAgent: 'Safari/604.1 AzaGuideiOS/1.5',
   },
   plugins: {
     // Push notifications: show banner, sound and badge also while the app is open.

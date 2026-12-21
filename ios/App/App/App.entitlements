@@ -5,5 +5,10 @@
 	<!-- Push Notifications capability. "production": matches the App Store provisioning profile (manual signing). -->
 	<key>aps-environment</key>
 	<string>production</string>
+	<!-- 1.5: Sign in with Apple (native). The App Store provisioning profile must include this capability. -->
+	<key>com.apple.developer.applesignin</key>
+	<array>
+		<string>Default</string>
+	</array>
 </dict>
 </plist>

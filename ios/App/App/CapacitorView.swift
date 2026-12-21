@@ -1,4 +1,5 @@
 import SwiftUI
+import AuthenticationServices
 import WebKit
 import CoreLocation
 import Capacitor
@@ -25,6 +26,8 @@ final class AzaBridgeViewController: CAPBridgeViewController {
         geo.webView = webView
         ucc.add(geo, name: "azaGeo")
         iap.webView = webView
+        // 1.5: native Sign in with Apple, exposed to the web app as window.Capacitor.Plugins.SignInWithApple.
+        bridge?.registerPluginInstance(AzaSignInWithApplePlugin())
         ucc.add(iap, name: "azaIAP")
         iap.start()
         guard
@@ -298,4 +301,77 @@ public struct CapacitorView: UIViewControllerRepresentable {
     }
 
     public func updateUIViewController(_ vc: CAPBridgeViewController, context: Context) {}
+}
+
+
+/// 1.5: native Sign in with Apple (AuthenticationServices). Same JS contract as @capacitor-community/apple-sign-in:
+/// SignInWithApple.authorize({ clientId, scopes }) resolves { response: { user, email, givenName, familyName, identityToken, authorizationCode } }.
+/// Written into the app target instead of the npm plugin, which is built for Capacitor 7 and pulls a second Capacitor via SPM.
+@objc(AzaSignInWithApplePlugin)
+public class AzaSignInWithApplePlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+    public let identifier = "AzaSignInWithApplePlugin"
+    public let jsName = "SignInWithApple"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "authorize", returnType: CAPPluginReturnPromise),
+    ]
+    private var pendingCall: CAPPluginCall?
+    private var controller: ASAuthorizationController?
+
+    @objc func authorize(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            if self.pendingCall != nil {
+                call.reject("Sign in with Apple is already in progress", "busy")
+                return
+            }
+            let request = ASAuthorizationAppleIDProvider().createRequest()
+            var scopes: [ASAuthorization.Scope] = []
+            let scopesStr = call.getString("scopes") ?? "email name"
+            if scopesStr.contains("name") { scopes.append(.fullName) }
+            if scopesStr.contains("email") { scopes.append(.email) }
+            request.requestedScopes = scopes.isEmpty ? nil : scopes
+            if let state = call.getString("state") { request.state = state }
+            if let nonce = call.getString("nonce") { request.nonce = nonce }
+            self.pendingCall = call
+            let c = ASAuthorizationController(authorizationRequests: [request])
+            c.delegate = self
+            c.presentationContextProvider = self
+            self.controller = c
+            c.performRequests()
+        }
+    }
+
+    private func finish() -> CAPPluginCall? {
+        let c = pendingCall
+        pendingCall = nil
+        controller = nil
+        return c
+    }
+
+    public func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        guard let call = finish() else { return }
+        guard let cred = authorization.credential as? ASAuthorizationAppleIDCredential,
+              let tokenData = cred.identityToken, let token = String(data: tokenData, encoding: .utf8) else {
+            call.reject("No identity token from Apple", "no_token")
+            return
+        }
+        var response: [String: Any] = ["user": cred.user, "identityToken": token]
+        response["email"] = cred.email ?? NSNull()
+        response["givenName"] = cred.fullName?.givenName ?? NSNull()
+        response["familyName"] = cred.fullName?.familyName ?? NSNull()
+        if let code = cred.authorizationCode, let s = String(data: code, encoding: .utf8) { response["authorizationCode"] = s }
+        call.resolve(["response": response])
+    }
+
+    public func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+        guard let call = finish() else { return }
+        if let e = error as? ASAuthorizationError, e.code == .canceled {
+            call.reject("canceled", "cancel")
+            return
+        }
+        call.reject(error.localizedDescription, "apple_error", error)
+    }
+
+    public func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        return bridge?.viewController?.view.window ?? ASPresentationAnchor()
+    }
 }
