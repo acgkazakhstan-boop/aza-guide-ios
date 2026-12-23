@@ -22,7 +22,7 @@ const config: CapacitorConfig = {
     limitsNavigationsToAppBoundDomains: true,
     // The web app treats a WebKit UA without "Safari/" as an in-app browser and shows the
     // "Open in Safari" gate. This suffix prevents that and lets the server recognise the iOS app.
-    appendUserAgent: 'Safari/604.1 AzaGuideiOS/1.5',
+    appendUserAgent: 'Safari/604.1 AzaGuideiOS/2.0',
   },
   plugins: {
     // Push notifications: show banner, sound and badge also while the app is open.
